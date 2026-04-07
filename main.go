@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -42,6 +43,7 @@ var supportedCities = []City{
 }
 
 var cityByKey map[string]City
+var httpClient = &http.Client{Timeout: 10 * time.Second}
 
 func main() {
 	cityByKey = make(map[string]City, len(supportedCities))
@@ -98,26 +100,42 @@ func queryWeather(city City) (WeatherResponse, error) {
 	params.Set("timezone", "auto")
 
 	reqURL := fmt.Sprintf("%s?%s", baseURL, params.Encode())
-	resp, err := http.Get(reqURL)
-	if err != nil {
-		return WeatherResponse{}, err
-	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return WeatherResponse{}, fmt.Errorf("open-meteo status: %d", resp.StatusCode)
+	// 简单重试以应对上游网络抖动，不引入缓存或额外复杂度。
+	var lastErr error
+	var lastWeather WeatherResponse
+	for attempt := 0; attempt < 3; attempt++ {
+		resp, err := httpClient.Get(reqURL)
+		if err != nil {
+			lastErr = err
+		} else {
+			func() {
+				defer resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					lastErr = fmt.Errorf("open-meteo status: %d", resp.StatusCode)
+					return
+				}
+				var om openMeteoResp
+				if err := json.NewDecoder(resp.Body).Decode(&om); err != nil {
+					lastErr = err
+					return
+				}
+				lastErr = nil
+				lastWeather = WeatherResponse{
+					City:        city.Key,
+					Temperature: om.Current.Temperature2M,
+					WeatherCode: om.Current.WeatherCode,
+					WindSpeed:   om.Current.WindSpeed10M,
+					Time:        om.Current.Time,
+				}
+			}()
+		}
+
+		if lastErr == nil {
+			return lastWeather, nil
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 
-	var om openMeteoResp
-	if err := json.NewDecoder(resp.Body).Decode(&om); err != nil {
-		return WeatherResponse{}, err
-	}
-
-	return WeatherResponse{
-		City:        city.Key,
-		Temperature: om.Current.Temperature2M,
-		WeatherCode: om.Current.WeatherCode,
-		WindSpeed:   om.Current.WindSpeed10M,
-		Time:        om.Current.Time,
-	}, nil
+	return WeatherResponse{}, lastErr
 }
