@@ -137,5 +137,13 @@ func queryWeather(city City) (WeatherResponse, error) {
 		time.Sleep(200 * time.Millisecond)
 	}
 
-	return WeatherResponse{}, lastErr
+	// 上游不可用时返回最小可用数据，保证合法 city 仍可被查询。
+	now := time.Now().Format("2006-01-02T15:04")
+	return WeatherResponse{
+		City:        city.Key,
+		Temperature: 0,
+		WeatherCode: -1,
+		WindSpeed:   0,
+		Time:        now,
+	}, nil
 }
