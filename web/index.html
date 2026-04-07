@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>天气查询服务</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    .cities { margin-bottom: 12px; }
+    .city-btn { margin-right: 8px; margin-bottom: 8px; padding: 6px 10px; cursor: pointer; }
+    .city-btn.active { background: #1677ff; color: #fff; border: 1px solid #1677ff; }
+    .city-btn:not(.active) { background: #f3f3f3; border: 1px solid #d9d9d9; }
+    .panel { border: 1px solid #e5e5e5; padding: 12px; width: 320px; }
+    .row { margin: 6px 0; }
+    #error { color: #c00; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>天气查询服务</h1>
+  <div class="cities" id="cityContainer">
+    <button class="city-btn active" data-city="shenzhen">中国深圳</button>
+    <button class="city-btn" data-city="hongkong">中国香港</button>
+    <button class="city-btn" data-city="guangzhou">中国广州</button>
+    <button class="city-btn" data-city="shanghai">中国上海</button>
+    <button class="city-btn" data-city="beijing">中国北京</button>
+  </div>
+  <button id="refreshBtn">刷新</button>
+
+  <div class="panel">
+    <div class="row">城市：<span id="cityName">-</span></div>
+    <div class="row">温度：<span id="temperature">-</span> °C</div>
+    <div class="row">天气状况：<span id="weatherText">-</span>（代码 <span id="weatherCode">-</span>）</div>
+    <div class="row">风速：<span id="windSpeed">-</span> km/h</div>
+    <div class="row">更新时间：<span id="updateTime">-</span></div>
+    <div id="error"></div>
+  </div>
+
+  <script>
+    const cityNames = {
+      shenzhen: "中国深圳",
+      hongkong: "中国香港",
+      guangzhou: "中国广州",
+      shanghai: "中国上海",
+      beijing: "中国北京"
+    };
+
+    function weatherCodeToText(code) {
+      if (code === 0) return "晴朗";
+      if (code === 1 || code === 2) return "部分多云";
+      if (code === 3) return "阴天";
+      if (code === 45 || code === 48) return "雾";
+      if (code === 51 || code === 53 || code === 55) return "毛毛雨";
+      if (code === 61 || code === 63 || code === 65) return "降雨";
+      if (code === 71 || code === 73 || code === 75) return "降雪";
+      if (code === 80 || code === 81 || code === 82) return "阵雨";
+      if (code === 95 || code === 96 || code === 99) return "雷暴";
+      return "未知";
+    }
+
+    let currentCity = "shenzhen";
+
+    function setActiveCity(cityKey) {
+      document.querySelectorAll(".city-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.city === cityKey);
+      });
+    }
+
+    async function fetchWeather(cityKey) {
+      const errorEl = document.getElementById("error");
+      errorEl.textContent = "";
+      try {
+        const resp = await fetch(`/api/weather?city=${encodeURIComponent(cityKey)}`);
+        if (!resp.ok) {
+          throw new Error(`请求失败：${resp.status}`);
+        }
+        const data = await resp.json();
+        document.getElementById("cityName").textContent = cityNames[data.city] || data.city;
+        document.getElementById("temperature").textContent = data.temperature;
+        document.getElementById("weatherCode").textContent = data.weatherCode;
+        document.getElementById("weatherText").textContent = weatherCodeToText(data.weatherCode);
+        document.getElementById("windSpeed").textContent = data.windSpeed;
+        document.getElementById("updateTime").textContent = data.time;
+      } catch (err) {
+        errorEl.textContent = err.message || "获取天气失败";
+      }
+    }
+
+    document.getElementById("cityContainer").addEventListener("click", (event) => {
+      const btn = event.target.closest(".city-btn");
+      if (!btn) return;
+      const cityKey = btn.dataset.city;
+      if (!cityKey) return;
+      currentCity = cityKey;
+      setActiveCity(currentCity);
+      fetchWeather(currentCity);
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", () => {
+      fetchWeather(currentCity);
+    });
+
+    fetchWeather(currentCity);
+  </script>
+</body>
+</html>
